@@ -34,6 +34,8 @@ EDITABLE = [
     ("conversation_cache_gb", "num>=0", "Inkling-2-Mini (CUDA): GB of disk that keep conversations across a slot overwrite or an engine restart (default 8; 0: off)"),
     ("aliases", "names", "Other model names the server lists and answers to (comma-separated)"),
     ("idle_unload_s", "num>=0", "Unload the model after this many seconds without requests (0 or empty: never)"),
+    ("full_reload_idle_s", "num>=0", "Intel GPU that shares the RAM: when the model started without all its experts on the GPU, load it "
+                                     "again after this many idle seconds, once they fit (0 or empty: never)"),
     ("mtp", "bool", "Draft layer (MTP): off starts the engine without it (about 1 GB less graphics memory, slower words per second); "
                     "empty or on: as installed"),
     ("lazy_load", "bool", "Start without loading the model; the first request loads it"),

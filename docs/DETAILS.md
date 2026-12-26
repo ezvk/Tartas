@@ -420,6 +420,7 @@ By default the model stays loaded until you close Strata. Three server options, 
 | Option | Config key | What it does |
 | --- | --- | --- |
 | `--idle-unload 600` | `"idle_unload_s": 600` | Unload the model after 600 s without requests. The next request loads it again. |
+| | `"full_reload_idle_s": 60` | Intel GPU that shares the RAM: when too little RAM was free at the start, the experts that did not fit are computed on the CPU, slower. Once they fit, and after 60 s without requests, the model is loaded again with every expert on the GPU. The next request reads its whole prompt again. If some still do not fit, the next try waits twice as long (at most an hour). Default: never. |
 | `--min-free-vram-mib 11000` | `"min_free_vram_mib": 11000` | Load an unloaded model only when that much VRAM is free (it waits up to 15 s for memory being given back). Otherwise answer **503** "the GPU is in use by another program". With several GPUs it checks the first one. |
 | `--before-load "cmd"` | `"before_load": "cmd"` or `["cmd", "arg"]` | A command run before the model is loaded again, for example one that unloads another server's model. |
 | | `"before_load_timeout_s": 120` | How long that command may run. When it fails or times out, the free VRAM decides: with `min_free_vram_mib` set and not enough free, the request gets **503** with `Retry-After`; otherwise the model loads with a warning. `"before_load_strict": true` always refuses on a failure; `"before_load_ignore_failure": true` always loads. |

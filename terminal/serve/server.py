@@ -5652,6 +5652,8 @@ class Service:
         # only start it again when this much VRAM is free, and run this command first (e.g. to unload another
         # server's model); the next request after an unload starts the engine again
         self.idle_unload_s = 0
+        self.full_reload_idle_s = 0                      # integrated GPU: load again, this long idle, to get every expert on it
+        self.full_reload_keep_mib = 6144                 # what that load leaves to the system (STRATA_UMA_HEADROOM_GIB)
         self.min_free_vram_mib = 0
         self.before_load = None
         self.before_load_timeout_s = 120.0               # #1997: how long the before_load command may run
@@ -6666,6 +6668,59 @@ class Service:
                     self.unload(idle_for=self.idle_unload_s)
                 except EngineStuck as e:                # tried again at the next turn; the thread keeps running
                     print(f"[strata] idle unload: {e}", flush=True)
+        threading.Thread(target=loop, daemon=True).start()
+
+    def missing_experts(self) -> tuple[int, int]:
+        """(experts the loaded engine's GPU cache does not hold, their MiB): the CPU computes those. (0, 0) when it holds all of
+        them, is not loaded, or does not say."""
+        info = getattr(self.engine, "info", None) or {}
+        slots, total, mib = (info.get(k) for k in ("expert_slots", "experts", "expert_cache_mib"))
+        if not all(isinstance(v, int) and v > 0 for v in (slots, total, mib)) or slots >= total or not self.loaded():
+            return 0, 0
+        return total - slots, math.ceil((total - slots) * mib / slots)
+
+    def reload_with_every_expert(self, idle_for: float) -> str:
+        """An engine that started while the RAM was short keeps its small expert cache for life. Load it again once the missing
+        experts fit beside what the system keeps: "complete" (nothing is missing), "no room", "busy", "loaded" (every expert is on
+        the GPU now) or "still short". The engine forgets its conversation, so the next request reads its whole prompt again."""
+        missing, need = self.missing_experts()
+        if not missing:
+            return "complete"
+        free = self.free_vram_mib()
+        if free is None or free < need + self.full_reload_keep_mib:
+            return "no room"
+        held = self.engine.info["expert_cache_mib"]
+        if self.unload(idle_for=idle_for) != "unloaded":
+            return "busy"
+        print(f"[strata] {missing} experts were computed on the CPU and now fit on the GPU ({free} MiB free): loading the model "
+              "again", flush=True)
+        # the kernel gives the old process's memory back a little after it ended; a load before that comes up short again
+        deadline = time.monotonic() + self.vram_free_wait_s
+        while (self.free_vram_mib() or 0) < free + held and time.monotonic() < deadline:
+            time.sleep(0.5)
+        self.load()
+        missing = self.missing_experts()[0]
+        print(f"[strata] {missing} experts are still computed on the CPU" if missing else
+              "[strata] every expert is on the GPU", flush=True)
+        return "still short" if missing else "loaded"
+
+    def start_full_reload(self):
+        if not self.full_reload_idle_s or not hasattr(self.engine, "unload"):
+            return
+
+        def loop():
+            wait = self.full_reload_idle_s
+            while True:
+                time.sleep(max(1.0, min(30.0, self.full_reload_idle_s / 4)))
+                try:
+                    done = self.reload_with_every_expert(idle_for=wait)
+                except (EngineStuck, GpuBusy, EngineDied, RuntimeError, OSError) as e:   # the next request loads the model
+                    print(f"[strata] loading the model again: {e}", flush=True)
+                    done = "still short"
+                if done == "still short":               # not in a loop: twice as long before the next try, at most an hour
+                    wait = min(max(3600.0, self.full_reload_idle_s), wait * 2)
+                elif done in ("loaded", "complete"):
+                    wait = self.full_reload_idle_s
         threading.Thread(target=loop, daemon=True).start()
 
     def set_shared(self, defaults) -> dict:
@@ -12478,6 +12533,15 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
     svc.idle_unload_s = a.idle_unload if a.idle_unload is not None else float(cfg.get("idle_unload_s") or 0)
     svc.min_free_vram_mib = a.min_free_vram_mib if a.min_free_vram_mib is not None else \
         int(cfg.get("min_free_vram_mib") or 0)
+    if cfg.get("full_reload_idle_s"):
+        from serve.telemetry import gpu_reader
+        if getattr(gpu_reader(int(getattr(svc, "gpu_index", 0) or 0)), "integrated", False):
+            svc.full_reload_idle_s = float(cfg["full_reload_idle_s"])
+            headroom = str((cfg.get("env") or {}).get("STRATA_UMA_HEADROOM_GIB") or os.environ.get("STRATA_UMA_HEADROOM_GIB") or "")
+            if headroom.isdigit():
+                svc.full_reload_keep_mib = int(headroom) * 1024
+        else:
+            print("[strata] \"full_reload_idle_s\" is for a GPU that shares the RAM (Intel); it is ignored here", flush=True)
     svc.before_load = a.before_load or cfg.get("before_load") or None
     try:
         svc.before_load_timeout_s = float(cfg.get("before_load_timeout_s") or svc.before_load_timeout_s)
@@ -12596,6 +12660,7 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
     httpd = serve(svc, host=a.host, port=a.port)
     bound_port = httpd.server_address[1]               # --port 0: report the port the OS actually assigned
     svc.start_idle_unload()
+    svc.start_full_reload()
     svc.start_vision_idle()
     here = "[::1]" if a.host == "::" else "127.0.0.1" if a.host in ("0.0.0.0", "") else f"[{a.host}]" if ":" in a.host else a.host
     print(f"ready: http://{here}:{bound_port}/v1  (OpenAI: /v1/chat/completions, Anthropic: /v1/messages, "

@@ -5449,6 +5449,67 @@ class SharingTheGpu(unittest.TestCase):
         self.assertFalse(self.engine.alive())
         self.assertEqual(self.chat()[0], 200)
 
+    def short(self, slots=9000):
+        """An engine that started with `slots` of its 10,000 experts on the GPU (1 MiB each); restarts hold `self.next`."""
+        self.engine.info = {"expert_slots": slots, "experts": 10000, "expert_cache_mib": slots}
+        self.next, restart = 10000, self.engine.restart
+        def again():
+            restart()
+            self.engine.info.update(expert_slots=self.next, expert_cache_mib=self.next)
+        self.engine.restart = again
+        self.svc.full_reload_keep_mib = 3000
+        self.svc.vram_free_wait_s = 0
+        self.svc.last_request_at = time.time() - 100
+
+    def test_full_reload_when_the_missing_experts_fit(self):
+        self.short()
+        self.assertEqual(self.svc.missing_experts(), (1000, 1000))
+        self.svc.free_vram_mib = lambda: 3999
+        self.assertEqual(self.svc.reload_with_every_expert(60), "no room")
+        self.svc.free_vram_mib = lambda: None
+        self.assertEqual(self.svc.reload_with_every_expert(60), "no room")
+        self.svc.free_vram_mib = lambda: 4000
+        self.assertEqual(self.svc.reload_with_every_expert(200), "busy")     # a request 100 s ago
+        with self.svc.fifo:
+            self.assertEqual(self.svc.reload_with_every_expert(60), "busy")
+        self.assertEqual(self.engine.starts, 0)
+        self.assertEqual(self.svc.reload_with_every_expert(60), "loaded")
+        self.assertEqual((self.engine.starts, self.engine.alive()), (1, True))
+        self.assertEqual(self.svc.reload_with_every_expert(0), "complete")
+        self.assertEqual(self.chat()[0], 200)
+
+    def test_full_reload_waits_for_the_old_memory_and_says_when_it_is_still_short(self):
+        self.short()
+        self.next = 9500
+        self.svc.vram_free_wait_s = 10
+        seen = []
+        def free():
+            seen.append(self.engine.alive())
+            return 5000 if len(seen) < 3 else 14000                         # given back at the third look
+        self.svc.free_vram_mib = free
+        self.assertEqual(self.svc.reload_with_every_expert(60), "still short")
+        self.assertEqual(seen, [True, False, False])
+        self.assertEqual(self.svc.missing_experts()[0], 500)
+
+    def test_full_reload_leaves_an_unloaded_or_silent_engine_alone(self):
+        self.svc.free_vram_mib = lambda: 99999
+        self.assertEqual(self.svc.reload_with_every_expert(0), "complete")   # no figures: nothing to do
+        self.short()
+        self.svc.unload()
+        self.assertEqual(self.svc.reload_with_every_expert(0), "complete")
+        self.assertFalse(self.engine.alive())
+
+    def test_full_reload_thread(self):
+        self.short()
+        self.svc.free_vram_mib = lambda: 14000
+        self.svc.full_reload_idle_s = 1
+        self.svc.start_full_reload()
+        deadline = time.time() + 10
+        while self.engine.starts == 0 and time.time() < deadline:
+            time.sleep(0.1)
+        time.sleep(2.5)
+        self.assertEqual(self.engine.starts, 1)                             # once: every expert is there now
+
     def test_min_free_vram_refuses_to_load(self):
         self.svc.min_free_vram_mib = 8000
         self.svc.free_vram_mib = lambda: 2000
