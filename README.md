@@ -1,3 +1,46 @@
+# Tartas · Strata for Intel Xe3 (branch `xe3/utu`)
+
+A fork of [Strata by Niko1221](https://github.com/Niko1221/Strata), based on v0.2.44. `main` is upstream's, unchanged; this branch adds
+two changes for Intel's Panther Lake integrated GPUs (Arc B390, `ptl-h`):
+
+- **Qwen4 at full speed.** Upstream runs its native Qwen4 kernels on Battlemage cards only. This branch also builds and runs them on Xe3.
+- **Monitor tab.** An integrated GPU has no temperature or power sensor of its own. The tab now shows the processor package's temperature
+  and the graphics power (RAPL "uncore", not checked on real hardware yet), and says that there is no PCIe link instead of leaving it blank.
+
+### Build
+
+```sh
+AOT=ptl-h SHAPE=q4_lite tools/packaging/build_sycl_linux.sh
+```
+
+This needs oneAPI DPC++ 2026.1 or newer and `ocloc`; the script's header has the details. A `ptl-h` build runs on Panther Lake only.
+
+### Graphics power
+
+Linux keeps the energy counter root-only, because fine-grained power readings can leak data
+([CVE-2020-8694](https://nvd.nist.gov/vuln/detail/CVE-2020-8694)). To let the `render` group read the graphics domain, until the next reboot:
+
+```sh
+z=$(dirname "$(grep -lx uncore /sys/class/powercap/intel-rapl:*/name)")
+sudo chgrp render "$z/energy_uj" && sudo chmod g+r "$z/energy_uj"
+```
+
+### Measured
+
+Core Ultra X7 358H, Arc B390, 32 GB of shared RAM, Linux 7.3.10, Qwen4-35B-A3B Compact with DFlash 2 drafts and an int8 KV cache:
+
+| Answer | Writing speed |
+| --- | --- |
+| Prose | 30–34 tok/s |
+| Code | 52–55 tok/s |
+| Short answers | 39–41 tok/s |
+
+These come from this patch on v0.2.42; the engine has not been compiled on v0.2.44 yet. Battlemage and Xe2 GPUs are untested.
+
+Everything below is upstream's README; its download links install upstream Strata, not this branch.
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="app/host/public/brand/strata-lockup-dark.svg">
