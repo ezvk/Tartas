@@ -352,6 +352,34 @@ class IntegratedIntelGpu(unittest.TestCase):
             self.assertEqual(out["mem_used"], 32 * 2**30, "gtt + system of the client, not sysman's size less MemFree")
             self.assertEqual(self.free(r), 28 << 10, "MemAvailable + GPUReclaim, not the size less the use")
 
+    def test_temperature_and_power_come_from_the_processors_own_sensors(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            b390_tree(root)
+            for zone, kind, temp in ((0, "acpitz", 27800), (9, "x86_pkg_temp", 55000)):
+                write(root / "class" / "thermal" / f"thermal_zone{zone}" / "type", kind + "\n")
+                write(root / "class" / "thermal" / f"thermal_zone{zone}" / "temp", f"{temp}\n")
+            rapl = root / "class" / "powercap"
+            for zone, domain in (("intel-rapl:0", "package-0"), ("intel-rapl:0:0", "core"), ("intel-rapl:0:1", "uncore")):
+                write(rapl / zone / "name", domain + "\n")
+                write(rapl / zone / "energy_uj", "1000000\n")
+            uncore = rapl / "intel-rapl:0:1" / "energy_uj"
+            r = self.reader(root, IgpuZes())
+            first = r.read()
+            self.assertEqual((first["temp"], first["temp_of"]), (55.0, "processor package"))
+            self.assertIsNone(first["power"], "power needs two energy readings")
+            self.assertIn("no PCIe link", r.note)
+            self.assertNotIn("energy_uj", r.note, "the counter is readable: nothing to grant")
+            r._e = (r._e[0] - 1.0, r._e[1])                          # one second earlier
+            write(uncore, "21000000\n")                              # +20 J
+            self.assertAlmostEqual(r.read()["power"], 20.0, delta=2.0)
+            write(uncore, "5\n")                                     # the counter wrapped
+            self.assertIsNone(r.read()["power"])
+            uncore.unlink()                                          # unreadable, as for a user without access
+            r = self.reader(root, IgpuZes())
+            self.assertIsNone(r.read()["power"])
+            self.assertIn(str(uncore), r.note)
+
     def test_no_gpureclaim_line_no_client_and_no_meminfo(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

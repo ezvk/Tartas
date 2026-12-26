@@ -1316,6 +1316,15 @@ class _Intel:
         # #6448: a GPU built into the processor (Level Zero's INTEGRATED flag) has no memory of its own: it shares the RAM.
         # A card, or sysman that cannot say (None), reads as before.
         self.integrated = bool(self.zes.integrated()) if self.zes is not None else False
+        # Such a GPU has no hwmon and sysman lists no sensor for it: its temperature is the processor package's, its power the
+        # RAPL "uncore" domain's energy counter (root-only unless the host grants it), and it has no PCIe link.
+        self._pkg_temp = self._rapl = None
+        if self.integrated:
+            self._pkg_temp = self._named(f"{root}/class/thermal/thermal_zone*/type", "x86_pkg_temp", "temp")
+            self._rapl = self._named(f"{root}/class/powercap/intel-rapl:*/name", "uncore", "energy_uj")
+            self.note = "this GPU is built into the processor, so there is no PCIe link to show"
+            if self._rapl and self._rd(self._rapl) is None:
+                self.note += f"; its power needs read access to {self._rapl} (root only by default)"
 
     def ok(self):
         return self.dev is not None and sys.platform.startswith("linux")
@@ -1349,6 +1358,15 @@ class _Intel:
                 return f.read().strip()
         except OSError:
             return None
+
+    @classmethod
+    def _named(cls, pattern, name, value):
+        """The file `value` beside the first file of `pattern` that says `name`, or None."""
+        import glob
+        for f in sorted(glob.glob(pattern)):
+            if cls._rd(f) == name:
+                return os.path.join(os.path.dirname(f), value)
+        return None
 
     def _stat(self):
         try:
@@ -1498,6 +1516,17 @@ class _Intel:
                     if v and v.isdigit() and int(v) > 0:
                         out["power_limit"] = int(v) / 1e6
                         break
+        elif self.integrated:
+            if out["temp"] is None and self._pkg_temp:
+                v = self._rd(self._pkg_temp)
+                if v and v.lstrip("-").isdigit():
+                    out["temp"], out["temp_of"] = int(v) / 1000, "processor package"
+            if out["power"] is None and self._rapl:
+                e, t = self._rd(self._rapl), time.time()
+                if e and e.isdigit():
+                    if self._e and t > self._e[0] and int(e) >= self._e[1]:     # the counter wraps: that reading is skipped
+                        out["power"] = (int(e) - self._e[1]) / 1e6 / (t - self._e[0])
+                    self._e = (t, int(e))
         out["pcie_gen"], out["pcie_gen_max"], out["pcie_width"] = self._link()
         out["pcie_rx_mb"] = out["pcie_tx_mb"] = None    # sysfs has no PCIe traffic counters; sysman has them when the host allows
         st = self.zes.pci_stats() if self.zes is not None else None
