@@ -1,11 +1,13 @@
 # Tartas · Strata for Intel Xe3 (branch `xe3/utu`)
 
 A fork of [Strata by Niko1221](https://github.com/Niko1221/Strata), based on v0.2.44. `main` is upstream's, unchanged; this branch adds
-two changes for Intel's Panther Lake integrated GPUs (Arc B390, `ptl-h`):
+three changes for Intel's Panther Lake integrated GPUs (Arc B390, `ptl-h`):
 
 - **Qwen4 at full speed.** Upstream runs its native Qwen4 kernels on Battlemage cards only. This branch also builds and runs them on Xe3.
 - **Monitor tab.** An integrated GPU has no temperature or power sensor of its own. The tab now shows the processor package's temperature
   and the graphics power (RAPL "uncore"), and says that there is no PCIe link instead of leaving it blank.
+- **Back to full speed by itself.** If too little RAM is free at the start, part of the model runs on the CPU, slower. With `"full_reload_idle_s": 60`
+  in the run config, the server loads the model again once everything fits on the GPU and nobody has used it for 60 s.
 
 ### Build
 
