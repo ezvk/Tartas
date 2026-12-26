@@ -5,7 +5,7 @@ two changes for Intel's Panther Lake integrated GPUs (Arc B390, `ptl-h`):
 
 - **Qwen4 at full speed.** Upstream runs its native Qwen4 kernels on Battlemage cards only. This branch also builds and runs them on Xe3.
 - **Monitor tab.** An integrated GPU has no temperature or power sensor of its own. The tab now shows the processor package's temperature
-  and the graphics power (RAPL "uncore", not checked on real hardware yet), and says that there is no PCIe link instead of leaving it blank.
+  and the graphics power (RAPL "uncore"), and says that there is no PCIe link instead of leaving it blank.
 
 ### Build
 
@@ -36,6 +36,12 @@ Core Ultra X7 358H, Arc B390, 32 GB of shared RAM, Linux 7.3.10, Qwen4-35B-A3B C
 | Short answers | 39–41 tok/s |
 
 These come from this patch on v0.2.42; the engine has not been compiled on v0.2.44 yet. Battlemage and Xe2 GPUs are untested.
+
+### Known problem
+
+Check the engine log for `expert cache 10240 slots` after each start. When too little RAM was free and only 9045 of the Compact model's 10240
+experts fitted, the answers were gibberish and the log counted no expert computed on the CPU. After a restart with enough free RAM (10240 slots)
+the same questions were answered correctly. The cause is not known yet.
 
 Everything below is upstream's README; its download links install upstream Strata, not this branch.
 
