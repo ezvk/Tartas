@@ -42,7 +42,7 @@ inline int64_t next_prompt_panel(int64_t row, int64_t first) {
 inline bool supported(const sycl::device& device) {
     if constexpr (core::kCompiledGeometry.n_embd != 2048 || core::kCompiledGeometry.n_expert != 256 ||
                   core::kCompiledGeometry.n_expert_used != 8) return false;
-    return intel_gpu_gen(device) == IntelGpuGen::Battlemage && !intel_gpu_xe3(device);
+    return intel_gpu_qwen4_native(device);
 }
 // Only the single-device serving path sets this after checking resident slots.
 inline std::atomic<bool> resident_serving{false};

@@ -370,8 +370,7 @@ bool run(sycl::queue& q, const Inputs& p) {
         p.capacity > std::numeric_limits<int>::max() / p.rows || !p.query || !p.query_gate || !p.output || !p.ids ||
         !p.pools.page_table || !p.pools.k_q || !p.pools.v_q || !p.pools.k_scale || !p.pools.v_scale || p.pools.k_q4 ||
         p.pools.v_q4 || ((reinterpret_cast<uintptr_t>(p.pools.k_q) | reinterpret_cast<uintptr_t>(p.pools.v_q)) & 3) ||
-        !q.is_in_order() || strata::intel_gpu_gen(q.get_device()) != strata::IntelGpuGen::Battlemage ||
-        strata::intel_gpu_xe3(q.get_device()))
+        !q.is_in_order() || !strata::intel_gpu_qwen4_native(q.get_device()))
         return false;
     const int cells = int(p.cells), first = int(p.cells - p.rows);
     if (cells > 4096) {

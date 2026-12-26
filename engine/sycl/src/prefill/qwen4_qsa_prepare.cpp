@@ -13,7 +13,7 @@ namespace strata::prefill::qwen4_qsa {
 bool prepare_queries(sycl::queue& q, const float* full, const float* norm, float* out, int64_t rows, int64_t first,
                      float eps, const kernels::RopeScaling& scaling) {
     if (!enabled() || !full || !norm || !out || rows < 128 || rows > 262144 || first < 0 || first > 262144 - rows ||
-        !q.is_in_order() || (strata::intel_gpu_gen(q.get_device()) != strata::IntelGpuGen::Battlemage || strata::intel_gpu_xe3(q.get_device())) || kernels::rope_scaling_invalid(scaling))
+        !q.is_in_order() || !strata::intel_gpu_qwen4_native(q.get_device()) || kernels::rope_scaling_invalid(scaling))
         return false;
     constexpr int dim = 256, heads = 16, lanes = 32, threads = 64;
     const float theta = std::pow(float(scaling.freq_base), -2.f / 64.f);

@@ -54,7 +54,7 @@ bool prepare_scores(sycl::queue& q, const ScorePlan& p) {
         (reinterpret_cast<uintptr_t>(p.keys) & 15) ||
         ((reinterpret_cast<uintptr_t>(p.query) | reinterpret_cast<uintptr_t>(p.key_buffer) |
           reinterpret_cast<uintptr_t>(p.query_buffer)) & 63) ||
-        !q.is_in_order() || (strata::intel_gpu_gen(q.get_device()) != strata::IntelGpuGen::Battlemage || strata::intel_gpu_xe3(q.get_device())))
+        !q.is_in_order() || !strata::intel_gpu_qwen4_native(q.get_device()))
         return false;
     const int key_groups = (int(p.blocks) + key_tile - 1) / key_tile;
     const int query_groups = (int(p.rows) + 1) / 2;
@@ -411,7 +411,7 @@ bool select_blocks(sycl::queue& q, const float* scores, const int32_t* st, int64
                    int32_t* ids, int64_t cells) {
     static const bool original = std::getenv("STRATA_TOPK_OLD") != nullptr;
     if (original || !scores || !st || !ids || rows < 1 || rows > 256 || cap != 2051 || cells <= 8192 || cells > 262144 ||
-        cells / 4 >= stride || stride > 65538 || !q.is_in_order() || (strata::intel_gpu_gen(q.get_device()) != strata::IntelGpuGen::Battlemage || strata::intel_gpu_xe3(q.get_device())))
+        cells / 4 >= stride || stride > 65538 || !q.is_in_order() || !strata::intel_gpu_qwen4_native(q.get_device()))
         return false;
     // Two 32-block ballots per thread cover the largest row.
     if (cells <= 32768)

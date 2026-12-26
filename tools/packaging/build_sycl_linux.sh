@@ -19,8 +19,8 @@ set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 aot=${AOT:-}
 case "$aot" in
-  ""|bmg-*|bmg-*,bmg-*) ;;
-  *) echo "build_sycl_linux.sh: AOT is empty (the release package) or a Battlemage device list such as bmg-g21,bmg-g31" >&2; exit 2 ;;
+  ""|bmg-*|bmg-*,bmg-*|ptl-h|ptl-h,bmg-*) ;;
+  *) echo "build_sycl_linux.sh: AOT is empty (the release package) or a Battlemage / Panther Lake device list such as bmg-g21,bmg-g31 or ptl-h" >&2; exit 2 ;;
 esac
 oneapi=${ONEAPI:-/opt/intel/oneapi}
 out=${OUT:-$repo/out-engine-sycl}

@@ -434,7 +434,7 @@ bool check(sycl::queue& q, int first, int rows, int zero_group = -1) {
 } // namespace
 int main(int argc, char** argv) {
     sycl::queue q(sycl::gpu_selector_v, sycl::property::queue::in_order{});
-    if (strata::intel_gpu_gen(q.get_device()) != strata::IntelGpuGen::Battlemage || strata::intel_gpu_xe3(q.get_device()))
+    if (!strata::intel_gpu_qwen4_native(q.get_device()))
         return 77;
     if (argc == 2 && std::strcmp(argv[1], "--rollback") == 0)
         return check_native_selection(q, 4096, 128, true) && check_native_selection(q, 34815, 8, true) ? 0 : 1;

@@ -4959,7 +4959,7 @@ int main(int argc, char **argv) try {
         }
 #ifdef STRATA_Q4S_BMG_AOT
         const auto dev = dpct::get_in_order_queue().get_device();
-        if (strata::intel_gpu_gen(dev) == strata::IntelGpuGen::Battlemage && !strata::intel_gpu_xe3(dev))
+        if (strata::intel_gpu_qwen4_native(dev))
             df2.enable_q4s_prompt();
 #endif
         if (!df2.load(o.draft_model, 0, err)) {

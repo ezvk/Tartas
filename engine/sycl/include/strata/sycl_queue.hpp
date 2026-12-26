@@ -208,6 +208,18 @@ inline IntelGpuGen intel_gpu_gen(const sycl::device& d) {
     return IntelGpuGen::Unknown;
 }
 
+// May this GPU run the native Qwen4 kernels?  A Battlemage GPU; an Xe3 one only in a build whose images were compiled for
+// it.  This does not check that the build holds an image for this very GPU: a ptl-h-only build answers true on a
+// Battlemage card too, but none of its AOT kernels can start there.
+inline bool intel_gpu_qwen4_native(const sycl::device& d) {
+    if (intel_gpu_gen(d) != IntelGpuGen::Battlemage) return false;
+#ifdef STRATA_QWEN4_XE3_AOT
+    return true;
+#else
+    return !intel_gpu_xe3(d);
+#endif
+}
+
 // #7135: BMG-G21 (Arc B580 / B570 / Pro B50, PCI 0xE200..0xE21F) and integrated Xe2/Xe3 GPUs vs discrete BMG-G31 (Arc Pro B60 / B65 / B70, 0xE220+).
 inline bool intel_gpu_bmg_g21(const sycl::device& d) {
     if (!d.is_gpu()) return false;

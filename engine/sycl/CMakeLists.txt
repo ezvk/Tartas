@@ -62,7 +62,7 @@ set(STRATA_SYCL_AOT "" CACHE STRING "AOT device for the GPU code, e.g. bmg-g31 (
 set(STRATA_WINDOW_MAX_T "AUTO" CACHE STRING "Maximum rows in one SYCL verify/batch window (AUTO, 8, 16, 32, 64, 128)")
 set_property(CACHE STRATA_WINDOW_MAX_T PROPERTY STRINGS AUTO 8 16 32 64 128)
 if(STRATA_WINDOW_MAX_T STREQUAL "AUTO")
-  if(STRATA_GEOMETRY STREQUAL "q4_lite" AND (STRATA_SYCL_AOT MATCHES "bmg" OR STRATA_SYCL_AOT STREQUAL ""))
+  if(STRATA_GEOMETRY STREQUAL "q4_lite" AND (STRATA_SYCL_AOT MATCHES "bmg|ptl-h" OR STRATA_SYCL_AOT STREQUAL ""))
     set(_strata_window_max_t "64")
   else()
     set(_strata_window_max_t "8")
@@ -106,9 +106,9 @@ if(_sycl_aot_devs MATCHES "(^|,)spir64(,|$)")
   string(REGEX REPLACE "(^|,)spir64" "" _sycl_aot_devs "${_sycl_aot_devs}")
   string(REGEX REPLACE "^,|,+$" "" _sycl_aot_devs "${_sycl_aot_devs}")
 endif()
-if(_sycl_aot_devs MATCHES "^(bmg|lnl)" AND NOT _sycl_with_spir64 AND NOT _sycl_aot_devs MATCHES "(acm|dg2)")
-  add_compile_definitions(STRATA_XMX_SG16=1)   # pure Xe2 AOT: SG16 joint_matrix 8x16x16 + ESIMD DPAS only
-elseif(_sycl_aot_devs MATCHES "^(acm|dg2)" AND NOT _sycl_with_spir64 AND NOT _sycl_aot_devs MATCHES "(bmg|lnl)")
+if(_sycl_aot_devs MATCHES "^(bmg|lnl|ptl-h)" AND NOT _sycl_with_spir64 AND NOT _sycl_aot_devs MATCHES "(acm|dg2)")
+  add_compile_definitions(STRATA_XMX_SG16=1)   # pure Xe2 / Xe3 AOT: SG16 joint_matrix 8x16x16 + ESIMD DPAS only
+elseif(_sycl_aot_devs MATCHES "^(acm|dg2)" AND NOT _sycl_with_spir64 AND NOT _sycl_aot_devs MATCHES "(bmg|lnl|ptl-h)")
   add_compile_definitions(STRATA_XMX_SG8_ONLY=1)   # pure Alchemist AOT: SG8 joint_matrix 8x8x16 only
 elseif(_sycl_aot_devs MATCHES "^pvc")
   add_compile_definitions(STRATA_NO_DG2_XMX=1)   # Xe-HPC
@@ -116,7 +116,7 @@ endif()
 # When _sycl_aot_devs is empty (SPIR-V universal build) or includes spir64 (+ AOT), BOTH SG16 (Xe2) and SG8 (Alchemist)
 # per-kernel modules are compiled and dispatched at run time via strata::intel_gpu_gen().
 # The fused int8 DPAS expert kernels (src/prefill/esimd_moe.dp.cpp, ESIMD, s8 8x16x32).  AUTO: built for the JIT build and for an AOT build of
-# Xe2 (bmg, lnl); stubs for an AOT build of any other device.  OFF: stubs everywhere, available() is false and the prompt's experts take the
+# Xe2 / Xe3 (bmg, lnl, ptl-h); stubs for an AOT build of any other device.  OFF: stubs everywhere, available() is false and the prompt's experts take the
 # grouped XMX path instead (slower prompts on Battlemage, same answers).  #3219: IGC 2.36.3 (Compute Runtime 26.22.38646.4, in an old
 # strata-sycl-dev image) dies with an internal error on 77 of these kernels for bmg-g31; a newer IGC builds them.  ON keeps them on a device AUTO
 # would stub.
@@ -128,8 +128,8 @@ endif()
 set(_i8_esimd ON)
 if(STRATA_SYCL_I8_ESIMD STREQUAL "OFF")
   set(_i8_esimd OFF)
-elseif(STRATA_SYCL_I8_ESIMD STREQUAL "AUTO" AND _sycl_aot_devs AND NOT _sycl_with_spir64 AND NOT _sycl_aot_devs MATCHES "(bmg|lnl)")
-  set(_i8_esimd OFF)   # 151-b70: DPAS s8 8x16x32 is Xe2-only: no AOT build for pure Alchemist / Xe-HPC
+elseif(STRATA_SYCL_I8_ESIMD STREQUAL "AUTO" AND _sycl_aot_devs AND NOT _sycl_with_spir64 AND NOT _sycl_aot_devs MATCHES "(bmg|lnl|ptl-h)")
+  set(_i8_esimd OFF)   # 151-b70: DPAS s8 8x16x32 is Xe2 / Xe3 only: no AOT build for pure Alchemist / Xe-HPC
 endif()
 if(NOT _i8_esimd)
   add_compile_definitions(STRATA_I8_NO_ESIMD=1)
@@ -465,12 +465,15 @@ else()
 endif()
 target_link_libraries(strata_prefill PUBLIC strata_engine)
 
-# The native Qwen4 kernels use the Xe2 DPAS layout. Keep their images out of portable
-# and mixed-architecture builds.
+# The native Qwen4 kernels use the Xe2 DPAS layout, which Xe3 (Panther Lake, ptl-h) shares. Keep their images
+# out of portable builds and of builds that also target another architecture.
 set(_q4s_gdn_c16 OFF)
 if(STRATA_HAVE_Q4S_BUILD AND NOT _sycl_with_spir64 AND
-   _sycl_aot_devs MATCHES "^bmg-g(21|31)(,bmg-g(21|31))*$")
+   _sycl_aot_devs MATCHES "^(bmg-g(21|31)|ptl-h)(,(bmg-g(21|31)|ptl-h))*$")
   set(_q4s_gdn_c16 ON)
+  if(_sycl_aot_devs MATCHES "ptl-h")
+    add_compile_definitions(STRATA_QWEN4_XE3_AOT=1)   # the images hold Xe3 code: the run-time checks let an Xe3 GPU in
+  endif()
   set_property(SOURCE src/kernels/cuda/q4s_expert.dp.cpp src/program/generate.cpp src/core/native_dense.cpp
     src/core/verify.cpp src/kernels/cuda/native_mmvq.dp.cpp src/kernels/cuda/shared_expert.dp.cpp
     src/kernels/cuda/qsa_select.dp.cpp src/kernels/cuda/qsa_decode_attn.dp.cpp
@@ -503,7 +506,7 @@ set_property(CACHE STRATA_SYCL_TLA_ATTN PROPERTY STRINGS AUTO ON OFF)
 set(_tla_default_dir "${STRATA_ROOT}/third_party/sycl-tla")
 set(_qwen4_bmg_aot OFF)
 if(NOT STRATA_GEOMETRY_FILE AND STRATA_GEOMETRY STREQUAL "q4_lite" AND
-   STRATA_SYCL_AOT MATCHES "^bmg-g(21|31)(,bmg-g(21|31))*$")
+   STRATA_SYCL_AOT MATCHES "^(bmg-g(21|31)|ptl-h)(,(bmg-g(21|31)|ptl-h))*$")
   set(_qwen4_bmg_aot ON)
   set_property(SOURCE src/kernels/cuda/fused_gr.dp.cpp APPEND PROPERTY COMPILE_DEFINITIONS STRATA_HAS_QWEN4_HC_NATIVE_BF16=1)
 endif()

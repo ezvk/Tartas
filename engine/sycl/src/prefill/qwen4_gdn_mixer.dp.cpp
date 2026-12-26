@@ -288,7 +288,7 @@ struct Qwen4GdnMixerC16;
 }  // namespace
 
 bool supports(const sycl::device& device) {
-    return strata::intel_gpu_gen(device) == strata::IntelGpuGen::Battlemage && !strata::intel_gpu_xe3(device);
+    return strata::intel_gpu_qwen4_native(device);
 }
 
 // A group owns 16 tokens and both 32-column projections. Each worker

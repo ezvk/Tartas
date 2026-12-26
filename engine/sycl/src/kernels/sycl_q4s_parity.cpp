@@ -455,8 +455,7 @@ int main(int argc, char** argv) {
     bool all_ok = true;
 #ifdef STRATA_Q4S_BMG_AOT
     if (resident) {
-        if (strata::intel_gpu_gen(q->get_device()) != strata::IntelGpuGen::Battlemage ||
-            strata::intel_gpu_xe3(q->get_device())) return 77;
+        if (!strata::intel_gpu_qwen4_native(q->get_device())) return 77;
         const char* mode = std::getenv("STRATA_Q4S_XMX_1PASS");
         if (!mode || std::strcmp(mode, "1")) return 1;
         for (int tokens : {1, 1535, 1536, 1537, 4095, 4096})
