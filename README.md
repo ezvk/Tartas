@@ -37,11 +37,12 @@ Core Ultra X7 358H, Arc B390, 32 GB of shared RAM, Linux 7.3.10, Qwen4-35B-A3B C
 
 These come from this patch on v0.2.42; the engine has not been compiled on v0.2.44 yet. Battlemage and Xe2 GPUs are untested.
 
-### Known problem
+### Set `STRATA_VERIFY_NO_HOST=0` for the `.strata` packs
 
-Check the engine log for `expert cache 10240 slots` after each start. When too little RAM was free and only 9045 of the Compact model's 10240
-experts fitted, the answers were gibberish and the log counted no expert computed on the CPU. After a restart with enough free RAM (10240 slots)
-the same questions were answered correctly. The cause is not known yet.
+With `STRATA_VERIFY_NO_HOST=1`, the default of `strata-sycl.sh`, nothing computes the experts that do not fit in GPU memory. For a `.strata` pack
+the engine does not refuse to start in that case, and the answers are gibberish. On the machine above, with 6,614 of 10,240 experts loaded, "Capital of
+France?" got random words; with `0` and 5,997 loaded it got "Paris", and answers of up to 900 tokens stayed correct at 15–23 tok/s. With every
+expert loaded, `0` kept the speeds in the table. Put it in the `"env"` block of the run config.
 
 Everything below is upstream's README; its download links install upstream Strata, not this branch.
 
